@@ -69,6 +69,92 @@ make uninstall  # 从 Lazycat 平台卸载
 - 支持切换到 PostgreSQL、MongoDB 或 ClickHouse（取消 `docker-compose.yml` 中相应部分的注释，并更新 `.env` 中的 `GORSE_DATA_STORE`）
 - 所有命令通过 `docker-run.sh` 执行时会自动使用 `linux/amd64` 平台
 
+## 数据导入和推荐触发
+
+### 导入示例数据
+
+项目提供了 `import-sample-data.sh` 脚本用于导入测试数据：
+
+```bash
+# 修改脚本中的 BASE_URL 为实际的服务地址
+export BASE_URL="http://localhost:8087"
+./import-sample-data.sh
+```
+
+脚本会导入：
+- 用户数据（通过 `/api/users` 接口）
+- 物品数据（通过 `/api/items` 接口）
+- 交互反馈数据（通过 `/api/feedback` 接口）
+
+### 触发推荐计算的三种方式
+
+#### 方式 1: 使用 API 手动触发（推荐）
+
+导入数据后，可以通过 API 立即触发模型训练和推荐生成：
+
+```bash
+# 触发模型训练
+curl -X POST "http://localhost:8088/api/dashboard/tasks/fit"
+
+# 触发推荐生成
+curl -X POST "http://localhost:8088/api/dashboard/tasks/recommend"
+```
+
+**优点**: 按需触发，资源利用率高，无需等待
+**适用场景**: 数据批量导入后需要立即生成推荐结果
+
+#### 方式 2: 调整配置缩短检查周期
+
+修改 `config/config.toml` 中的时间参数：
+
+```toml
+[recommend.collaborative]
+# 模型训练周期（默认 60m，可改为 5m）
+model_fit_period = "5m"
+
+[recommend.offline]
+# 推荐检查周期（默认 1m，可改为 30s）
+check_recommend_period = "30s"
+```
+
+**优点**: 自动化程度高，更快响应新数据
+**缺点**: 增加 CPU 和内存消耗
+**适用场景**: 数据持续导入，需要快速响应
+
+#### 方式 3: 重启 Master 服务
+
+```bash
+./docker-run.sh restart master
+```
+
+**优点**: 简单直接，立即触发所有检查
+**缺点**: 服务短暂中断
+**适用场景**: 首次导入数据或大批量数据导入后
+
+### 为什么导入数据后需要触发?
+
+Gorse 的推荐计算采用定时任务机制：
+
+- **启动时主动检查**: Master 服务启动时会立即扫描数据库并触发模型训练
+- **运行时被动等待**: 运行中的 Master 依赖定时器轮询，默认配置下：
+  - 模型训练周期: 60 分钟（`model_fit_period`）
+  - 推荐检查周期: 1 分钟（`check_recommend_period`）
+- **无主动推送**: 目前 Gorse 没有实现"数据导入后立即通知 Master"的机制
+
+因此，导入数据后如果不手动触发，需要等待最长 60 分钟才会开始模型训练。
+
+### 配置文件关键参数说明
+
+在 `config/config.toml` 中的重要配置：
+
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| `model_fit_period` | 60m | 模型训练周期 |
+| `model_search_period` | 360m | AutoML 模型搜索周期 |
+| `check_recommend_period` | 1m | 检查用户推荐的周期 |
+| `refresh_recommend_period` | 24h | 刷新非活跃用户推荐的周期 |
+| `cache_expire` | 72h | 推荐结果缓存有效期 |
+
 ## 致谢
 
 - 感谢 [Gorse](https://github.com/gorse-io/gorse) 开发团队创造了这个优秀的开源推荐系统引擎
