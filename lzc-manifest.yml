@@ -1,0 +1,236 @@
+# app 的唯一 id,上架到商店需要保证不要冲突,尽量使用开发者自己的域名作为后缀.
+package: cloud.lazycat.app.liu.gorse
+# app 的版本
+version: 0.4.16
+
+name: Gorse
+keywords: recommendation,recommender,engine,collaborative-filtering,machine-learning,personalization
+description: 开源推荐系统引擎
+
+# 软件名称,会显示在启动器之类的地方
+locales:
+  zh:
+    name: Gorse 推荐引擎
+    description: |
+      ## Gorse 推荐系统引擎
+
+      Gorse 是一个用 Go 语言编写的开源推荐引擎,通过导入物品、用户和交互数据自动训练模型生成个性化推荐。
+
+      **主要功能:**
+      - 多源推荐:支持热门物品、最新内容、基于用户和物品的协同过滤
+      - AutoML 自动模型优化
+      - 分布式预测与水平扩展能力
+      - RESTful API 用于数据管理和推荐请求
+      - 在线评估推荐性能
+      - Web 仪表板用于监控和集群状态
+
+      **使用说明:**
+      1. 启动应用后,访问 Web 仪表板查看系统状态
+      2. 默认登录账户和密码均为 `admin`
+      3. 修改密码请编辑配置文件 `/lzcapp/var/config/config.toml`
+      4. 通过 RESTful API 导入用户、物品和交互数据
+      5. 可以使用 https://github.com/lazycatapps/gorse/blob/main/import-sample-data.sh 脚本导入测试数据(需修改脚本中的 BASE_URL 为实际访问地址)
+      6. 首次导入数据后,建议重启服务以立即触发推荐系统分析
+      7. 系统自动训练模型并生成推荐结果
+      8. 使用 API 端点 (8087端口) 获取个性化推荐
+
+      **官方网站:** https://gorse.io
+      **上游仓库:** https://github.com/gorse-io/gorse
+      **仓库地址:** https://github.com/lazycatapps/gorse.git
+
+  en:
+    name: Gorse Recommender
+    description: |
+      ## Gorse Recommendation Engine
+
+      Gorse is an open-source recommendation engine written in Go that automatically trains models to generate personalized recommendations by importing items, users, and interaction data.
+
+      **Key Features:**
+      - Multi-source recommendations: popular items, latest content, user-based and item-based collaborative filtering
+      - AutoML for automatic model optimization
+      - Distributed prediction with horizontal scaling capability
+      - RESTful APIs for data management and recommendation requests
+      - Online evaluation of recommendation performance
+      - Web dashboard for monitoring and cluster status
+
+      **Usage Instructions:**
+      1. After starting the application, access the web dashboard to view system status
+      2. Default login credentials: username `admin`, password `admin`
+      3. To change password, edit the configuration file `/lzcapp/var/config/config.toml`
+      4. Import users, items, and interaction data via RESTful API
+      5. Use https://github.com/lazycatapps/gorse/blob/main/import-sample-data.sh script to import sample data (modify BASE_URL in the script to your actual access address)
+      6. After first data import, restart the service to immediately trigger recommendation analysis
+      7. System automatically trains models and generates recommendations
+      8. Use API endpoints (port 8087) to retrieve personalized recommendations
+
+      **Official Website:** https://gorse.io
+      **Upstream Repository:** https://github.com/gorse-io/gorse
+      **Repository:** https://github.com/lazycatapps/gorse.git
+
+# 软件本身的 license
+license: https://github.com/gorse-io/gorse?tab=Apache-2.0-1-ov-file#readme
+
+# 软件的主页,会在商店等地方体现
+homepage: https://github.com/gorse-io/gorse
+
+# lpk 的作者,会在商店等地方体现
+author: liu
+
+# application 作为一个特殊的 container 运行,对应的 service 名称为固定的`app`, 其他 service 可以通过此名称与 app 进行通讯
+application:
+  # 是否存在后台任务, 若存在则系统不会对此 app 进行主动休眠等操作
+  background_task: true
+
+  # 期望的 app 域名,如果系统中已经有对应域名则会提示用户选择其他域名. 最终 app 分配到的域名以/lzcapp/run/app.subdomain 为准
+  subdomain: gorse
+
+  routes:
+    - /=http://master:8088
+
+  public_path:
+    - /                         # 无需登录即可访问
+
+  depends_on:
+    - master
+
+  # 健康检测 (开发阶段可设 disable)
+  health_check:
+    test_url: http://master:8088          # HTTP URL 检测 (application 专用)
+    start_period: 120s                    # 启动等待时间
+    disable: false                        # 禁用健康检测
+
+  ingress:
+    - protocol: tcp
+      port: 8087
+      service: server
+
+  # 是否启用多实例
+  multi_instance: false
+
+services:
+  redis:
+    # lzc-cli appstore copy-image redis/redis-stack
+    image: registry.lazycat.cloud/liu/redis/redis-stack:8da8e3381972cef1
+    binds:
+      - /lzcapp/var/redis/data:/data
+    health_check:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      start_period: 60s
+
+  mysql:
+    # lzc-cli appstore copy-image mysql/mysql-server
+    image: registry.lazycat.cloud/liu/mysql/mysql-server:ba96f02d0e7aef5e
+    environment:
+      - MYSQL_ROOT_PASSWORD=root_pass
+      - MYSQL_DATABASE=gorse
+      - MYSQL_USER=gorse
+      - MYSQL_PASSWORD=gorse_pass
+    binds:
+      - /lzcapp/var/mysql:/var/lib/mysql
+    health_check:
+      test:
+        - CMD
+        - mysqladmin
+        - ping
+        - -h
+        - localhost
+        - -ugorse
+        - -pgorse_pass
+      start_period: 60s
+
+  worker:
+    # lzc-cli appstore copy-image zhenghaoz/gorse-worker
+    image: registry.lazycat.cloud/liu/zhenghaoz/gorse-worker:1b359976daae0f63
+    command: >
+      --master-host master --master-port 8086
+      --http-host 0.0.0.0 --http-port 8089
+      --log-path /var/log/gorse/worker.log
+      --cache-path /var/lib/gorse/worker_cache.data
+    depends_on:
+      - master
+    binds:
+      - /lzcapp/var/worker/log:/var/log/gorse
+      - /lzcapp/var/worker/data:/var/lib/gorse
+
+  server:
+    # lzc-cli appstore copy-image zhenghaoz/gorse-server
+    image: registry.lazycat.cloud/liu/zhenghaoz/gorse-server:e3e4e4b604281bda
+    command: >
+      --master-host master --master-port 8086
+      --http-host 0.0.0.0 --http-port 8087
+      --log-path /var/log/gorse/server.log
+      --cache-path /var/lib/gorse/server_cache.data
+    depends_on:
+      - master
+    binds:
+      - /lzcapp/var/server/log:/var/log/gorse
+      - /lzcapp/var/server/data:/var/lib/gorse
+
+  master:
+    # lzc-cli appstore copy-image zhenghaoz/gorse-master
+    image: registry.lazycat.cloud/liu/zhenghaoz/gorse-master:ca03b2d13bbc30ec
+    command: >
+      -c /config/config.toml
+      --log-path /var/log/gorse/master.log
+      --cache-path /var/lib/gorse/master_cache.data
+    environment:
+      - GORSE_CACHE_STORE=redis://redis:6379
+      - GORSE_DATA_STORE=mysql://gorse:gorse_pass@tcp(mysql:3306)/gorse
+    depends_on:
+      - redis
+      - mysql
+      - init-config
+    binds:
+      - /lzcapp/var/config:/config
+      - /lzcapp/var/master/log:/var/log/gorse
+      - /lzcapp/var/master/data:/var/lib/gorse
+
+  init-config:
+    # lzc-cli appstore copy-image alpine:latest
+    image: registry.lazycat.cloud/liu/library/alpine:fa375aa75442b364
+    setup_script: |
+      CONFIG_DIR="/config"
+      DEFAULT_DIR="/lzcapp/pkg/content/config"
+      if [ ! -f /config/config.toml ]; then
+        echo "No existing Master config found, copying default config."
+        mkdir -p /config
+        cp -f "${DEFAULT_DIR}/config.toml" "${CONFIG_DIR}/config.toml"
+      fi
+
+      # Wait for MySQL to be ready and stable for 10 consecutive seconds
+      echo "Waiting for MySQL to be ready..."
+      STABLE_COUNT=0
+      while [ $STABLE_COUNT -lt 10 ]; do
+        if nc -z mysql 3306 2>/dev/null; then
+          echo "MySQL is up, stable for $STABLE_COUNT seconds."
+          STABLE_COUNT=$((STABLE_COUNT + 1))
+        else
+          echo "MySQL is not reachable, resetting stable count."
+          STABLE_COUNT=0
+        fi
+        sleep 1
+      done
+      echo "MySQL is ready!"
+
+      # Create a marker file to indicate initialization is complete
+      touch /tmp/init-complete
+
+      sleep infinity
+    depends_on:
+      - mysql
+    binds:
+      - /lzcapp/var/config:/config
+    health_check:
+      test:
+        - CMD
+        - test
+        - -f
+        - /tmp/init-complete
+
+unsupported_platforms:
+  - ios
+  - android
+  - tvos
